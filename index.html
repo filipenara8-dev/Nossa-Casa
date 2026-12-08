@@ -282,7 +282,8 @@ if(channel)db.removeChannel(channel);
 const {data:{session}}=await db.auth.getSession();
 if(session){user=session.user;await afterLogin()}
 else notice('Entre com seu e-mail para começar. Seus dados ficam disponíveis aos membros do orçamento.');
-})();document.getElementById('loginBtn').addEventListener('click', function() {
+})();
+document.getElementById('loginBtn').addEventListener('click', function() {
   document.getElementById('authModal').classList.remove('hidden');
 });
 </script>
