@@ -1,0 +1,288 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nossa Casa — Controle Financeiro</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{--bg:#f3f6f3;--card:#fff;--ink:#17251f;--muted:#718078;--green:#176b4a;--mint:#e6f3eb;--red:#c54d4d;--line:#e4ebe6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+.app{max-width:1050px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px}
+h1{font-size:22px;margin:0}.muted{color:var(--muted);font-size:12px}
+button{border:0;border-radius:10px;padding:11px 14px;background:var(--green);color:white;font-weight:650}
+.secondary{background:white;color:var(--ink);border:1px solid var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.metric strong{display:block;font-size:22px;margin:8px 0}
+.positive{color:var(--green)}.negative{color:var(--red)}
+.main{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:white;font:inherit}
+label{font-size:12px;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.list{max-height:300px;overflow:auto}
+.item{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.item small{display:block;color:var(--muted);margin-top:3px}
+.notice{background:#fff2d5;color:#70541d;padding:12px;border-radius:10px;margin:12px 0}
+.ok{background:var(--mint);color:var(--green)}
+.hidden{display:none!important}
+.chart{height:220px}
+.modal{position:fixed;inset:0;background:#10201899;display:grid;place-items:center;padding:15px}
+.modal>div{background:white;padding:20px;border-radius:16px;width:100%;max-width:430px}
+@media(max-width:650px){.grid{grid-template-columns:1fr 1fr}.main{grid-template-columns:1fr}.app{padding:12px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+<div><h1>🏠 Nossa Casa</h1><div class="muted">Finanças a dois, com clareza.</div></div>
+<div>
+<button class="secondary" id="loginBtn">Entrar</button>
+<button class="secondary hidden" id="inviteBtn">Convite</button>
+<button class="secondary hidden" id="logoutBtn">Sair</button>
+</div>
+</header>
+
+<div id="notice" class="notice">Conectando...</div>
+<div class="row">
+<div class="field"><label>Mês de acompanhamento</label><input type="month" id="month"></div>
+</div>
+
+<section class="grid">
+<div class="card metric"><span class="muted">Saldo do mês</span><strong id="balance">R$ 0,00</strong></div>
+<div class="card metric"><span class="muted">Entradas</span><strong class="positive" id="income">R$ 0,00</strong></div>
+<div class="card metric"><span class="muted">Despesas</span><strong class="negative" id="expense">R$ 0,00</strong></div>
+<div class="card metric"><span class="muted">Orçamento restante</span><strong id="remaining">R$ 0,00</strong></div>
+</section>
+
+<section class="main">
+<div class="card"><h3>Entradas x despesas</h3><div class="chart"><canvas id="flowChart"></canvas></div></div>
+<div class="card"><h3>Despesas por categoria</h3><div class="chart"><canvas id="categoryChart"></canvas></div></div>
+</section>
+
+<section class="main">
+<div class="card">
+<h3>Novo lançamento</h3>
+<form id="entryForm">
+<div class="row">
+<div class="field"><label>Tipo</label><select id="type"><option value="expense">Despesa</option><option value="income">Entrada</option></select></div>
+<div class="field"><label>Valor (R$)</label><input id="amount" type="number" min="0.01" step="0.01" required placeholder="0,00"></div>
+</div>
+<div class="row">
+<div class="field"><label>Categoria</label><select id="category"></select></div>
+<div class="field"><label>Data</label><input id="date" type="date" required></div>
+</div>
+<div class="field"><label>Descrição</label><input id="description" required placeholder="Ex.: aluguel, mercado..."></div>
+<div class="field"><label>Quem lançou?</label><select id="person"><option>Filipe</option><option>Duda</option></select></div>
+<button type="submit">+ Adicionar lançamento</button>
+</form>
+</div>
+<div class="card">
+<h3>Últimos lançamentos</h3>
+<div id="entries" class="list">Entre para visualizar.</div>
+</div>
+</section>
+
+<section class="main">
+<div class="card">
+<h3>Orçamento por categoria</h3>
+<form id="budgetForm">
+<div class="field"><label>Categoria</label><select id="budgetCategory"></select></div>
+<div class="field"><label>Limite mensal (R$)</label><input id="budgetAmount" type="number" min="0" step="0.01" required></div>
+<button class="secondary">Salvar limite</button>
+</form>
+<div id="budgetList" class="list"></div>
+</div>
+<div class="card">
+<h3>Planejamento</h3>
+<div id="planSummary" class="muted">Defina seus limites.</div>
+</div>
+</section>
+</div>
+
+<div class="modal hidden" id="authModal"><div>
+<h2>Acessar Nossa Casa</h2>
+<p class="muted">Você e Duda devem ter contas individuais.</p>
+<div class="field"><label>E-mail</label><input id="email" type="email"></div>
+<div class="field"><label>Senha (mínimo 6 caracteres)</label><input id="password" type="password"></div>
+<button id="signup">Criar conta</button>
+<button id="signin" class="secondary">Entrar</button>
+<button id="closeAuth" class="secondary">Fechar</button>
+<p id="authMsg"></p>
+</div></div>
+
+<div class="modal hidden" id="houseModal"><div>
+<h2>Configurar Nossa Casa</h2>
+<p class="muted">Crie o orçamento compartilhado ou entre com um código recebido.</p>
+<div class="field"><label>Nome do orçamento</label><input id="houseName" value="Nossa Casa"></div>
+<button id="createHouse">Criar orçamento</button>
+<hr>
+<div class="field"><label>Código de convite</label><input id="joinCode" placeholder="Código recebido"></div>
+<button id="joinHouse">Entrar no orçamento</button>
+<p id="houseMsg"></p>
+</div></div>
+
+<div class="modal hidden" id="inviteModal"><div>
+<h2>Convide a Duda</h2>
+<p class="muted">Ela deve criar a própria conta e inserir este código.</p>
+<h2 id="inviteCode">--------</h2>
+<button id="copyInvite">Copiar código</button>
+<button id="closeInvite" class="secondary">Fechar</button>
+</div></div>
+
+<script>
+const URL='https://tabcbqzogazgmzqttgis.supabase.co';
+const KEY='sb_publishable_etviSsGRVZyDkOYQl9qyfw_VEcEdpuc';
+const db=window.supabase.createClient(URL,KEY);
+const $=id=>document.getElementById(id);
+const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const cats={expense:['Moradia','Água, luz e gás','Internet','Faculdade','Alimentação','Transporte','Saúde','Lazer','Compras','Parcelas','Outros'],income:['Salário Filipe','Salário Duda','Vale-alimentação','Renda extra','Outros']};
+let user=null,household=null,rows=[],budgets=[],flowChart=null,categoryChart=null,channel=null,invite='';
+const today=new Date();
+$('month').value=today.toISOString().slice(0,7);
+$('date').value=today.toISOString().slice(0,10);
+
+function notice(s,ok=false){$('notice').textContent=s;$('notice').className='notice'+(ok?' ok':'')}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fillCats(){
+$('category').innerHTML=cats[$('type').value].map(x=>`<option>${x}</option>`).join('');
+$('budgetCategory').innerHTML=cats.expense.map(x=>`<option>${x}</option>`).join('');
+}
+fillCats();
+$('type').onchange=fillCats;
+
+function drawCharts(inc,exp,groups){
+if(!window.Chart)return;
+if(flowChart)flowChart.destroy();
+if(categoryChart)categoryChart.destroy();
+flowChart=new Chart($('flowChart'),{type:'bar',data:{labels:['Entradas','Despesas'],datasets:[{data:[inc,exp],backgroundColor:['#2c9667','#d56a65'],borderRadius:8}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}});
+categoryChart=new Chart($('categoryChart'),{type:'doughnut',data:{labels:Object.keys(groups),datasets:[{data:Object.values(groups),backgroundColor:['#176b4a','#d9a441','#5a8fb5','#b27bba','#df8068','#8aa98d','#71818b']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}}}});
+}
+
+function render(){
+const data=rows.filter(r=>r.transaction_date?.slice(0,7)===$('month').value);
+const inc=data.filter(x=>x.type==='income').reduce((a,b)=>a+Number(b.amount),0);
+const exp=data.filter(x=>x.type==='expense').reduce((a,b)=>a+Number(b.amount),0);
+const limit=budgets.reduce((a,b)=>a+Number(b.monthly_limit),0);
+$('income').textContent=money(inc);
+$('expense').textContent=money(exp);
+$('balance').textContent=money(inc-exp);
+$('remaining').textContent=money(limit-exp);
+let groups={};
+data.filter(x=>x.type==='expense').forEach(x=>groups[x.category]=(groups[x.category]||0)+Number(x.amount));
+$('entries').innerHTML=data.map(r=>`<div class="item"><div><b>${esc(r.description)}</b><small>${esc(r.category)} · ${r.transaction_date.split('-').reverse().join('/')} · ${esc(r.person)}</small></div><b class="${r.type==='income'?'positive':'negative'}">${r.type==='income'?'+':'−'} ${money(r.amount)}</b></div>`).join('')||'<p class="muted">Nenhum lançamento neste mês.</p>';
+$('budgetList').innerHTML=budgets.map(b=>`<div class="item"><b>${esc(b.category)}</b><b>${money(b.monthly_limit)}</b></div>`).join('')||'<p class="muted">Nenhum limite cadastrado.</p>';
+$('planSummary').textContent=`Despesas do mês: ${money(exp)} · Limites cadastrados: ${money(limit)} · Restante: ${money(limit-exp)}`;
+drawCharts(inc,exp,groups);
+}
+
+async function loadData(){
+const [t,b]=await Promise.all([
+db.from('transactions').select('*').eq('household_id',household).order('transaction_date',{ascending:false}),
+db.from('budgets').select('*').eq('household_id',household).order('category')
+]);
+if(t.error)throw t.error;
+if(b.error)throw b.error;
+rows=t.data;budgets=b.data;render();
+}
+
+async function loadHouse(){
+const {data,error}=await db.from('household_members').select('household_id').eq('user_id',user.id).limit(1);
+if(error)throw error;
+if(!data.length){$('houseModal').classList.remove('hidden');notice('Conta conectada. Crie ou entre em um orçamento.',true);return}
+household=data[0].household_id;
+const h=await db.from('households').select('invite_code').eq('id',household).single();
+if(!h.error)invite=h.data.invite_code;
+await loadData();
+$('houseModal').classList.add('hidden');
+$('loginBtn').textContent=user.email;
+$('inviteBtn').classList.remove('hidden');
+$('logoutBtn').classList.remove('hidden');
+notice('Orçamento sincronizado com sucesso!',true);
+subscribe();
+}
+
+function subscribe(){
+if(channel)db.removeChannel(channel);
+channel=db.channel('house-'+household)
+.on('postgres_changes',{event:'*',schema:'public',table:'transactions',filter:'household_id=eq.'+household},loadData)
+.on('postgres_changes',{event:'*',schema:'public',table:'budgets',filter:'household_id=eq.'+household},loadData)
+.subscribe();
+}
+
+$('loginBtn').onclick=()=>$('authModal').classList.remove('hidden');
+$('closeAuth').onclick=()=>$('authModal').classList.add('hidden');
+$('signup').onclick=()=>auth('signup');
+$('signin').onclick=()=>auth('signin');
+
+async function auth(mode){
+const email=$('email').value.trim(),password=$('password').value;
+if(!email||password.length<6){$('authMsg').textContent='Informe e-mail e senha com pelo menos 6 caracteres.';return}
+const r=mode==='signup'?await db.auth.signUp({email,password}):await db.auth.signInWithPassword({email,password});
+$('authMsg').textContent=r.error?r.error.message:(mode==='signup'&&!r.data.session?'Conta criada. Confirme o e-mail e depois entre.':'Acesso realizado.');
+if(!r.error&&r.data.session){user=r.data.user;$('authModal').classList.add('hidden');await afterLogin()}
+}
+async function afterLogin(){try{await loadHouse()}catch(e){notice('Erro: '+e.message)}}
+
+$('createHouse').onclick=async()=>{
+const {data,error}=await db.rpc('create_household',{household_name:$('houseName').value||'Nossa Casa'});
+if(error){$('houseMsg').textContent=error.message;return}
+household=data[0].household_id;invite=data[0].invite_code;
+$('inviteCode').textContent=invite;
+$('houseModal').classList.add('hidden');
+$('inviteModal').classList.remove('hidden');
+await loadHouse();
+};
+
+$('joinHouse').onclick=async()=>{
+const {data,error}=await db.rpc('join_household',{code:$('joinCode').value});
+if(error){$('houseMsg').textContent=error.message;return}
+household=data;
+$('houseModal').classList.add('hidden');
+await loadHouse();
+};
+
+$('entryForm').onsubmit=async e=>{
+e.preventDefault();
+if(!user||!household){alert('Entre e configure o orçamento primeiro.');return}
+const row={household_id:household,created_by:user.id,type:$('type').value,amount:Number($('amount').value),category:$('category').value,transaction_date:$('date').value,description:$('description').value.trim(),person:$('person').value};
+const {error}=await db.from('transactions').insert(row);
+if(error){alert(error.message);return}
+e.target.reset();$('date').value=today.toISOString().slice(0,10);fillCats();await loadData();
+};
+
+$('budgetForm').onsubmit=async e=>{
+e.preventDefault();
+if(!household){alert('Entre no orçamento primeiro.');return}
+const {error}=await db.from('budgets').upsert({household_id:household,category:$('budgetCategory').value,monthly_limit:Number($('budgetAmount').value)},{onConflict:'household_id,category'});
+if(error){alert(error.message);return}
+e.target.reset();await loadData();
+};
+
+$('month').onchange=render;
+$('inviteBtn').onclick=()=>{
+$('inviteCode').textContent=invite||'Código indisponível';
+$('inviteModal').classList.remove('hidden');
+};
+$('closeInvite').onclick=()=>$('inviteModal').classList.add('hidden');
+$('copyInvite').onclick=()=>navigator.clipboard.writeText(invite).then(()=>$('copyInvite').textContent='Copiado!');
+$('logoutBtn').onclick=async()=>{
+await db.auth.signOut();user=null;household=null;rows=[];budgets=[];
+$('inviteBtn').classList.add('hidden');$('logoutBtn').classList.add('hidden');
+$('loginBtn').textContent='Entrar';render();notice('Você saiu da conta.');
+if(channel)db.removeChannel(channel);
+};
+
+(async()=>{
+const {data:{session}}=await db.auth.getSession();
+if(session){user=session.user;await afterLogin()}
+else notice('Entre com seu e-mail para começar. Seus dados ficam disponíveis aos membros do orçamento.');
+})();
+</script>
+</body>
+</html>
